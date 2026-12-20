@@ -112,7 +112,11 @@ fn install(args: &[String], image_mode: bool) -> i32 {
         return 2;
     }
     if fs != "btrfs" && fs != "ext4" { eprintln!("--fs must be btrfs or ext4"); return 2; }
-    let boot_mode = argval(args, "--boot-mode").unwrap_or_else(|| "uefi".into());
+    // Auto-detect firmware when --boot-mode is absent (defaulting to uefi in a
+    // BIOS boot would silently produce a disk with no MBR bootloader).
+    let boot_mode = argval(args, "--boot-mode").unwrap_or_else(|| {
+        if Path::new("/sys/firmware/efi").exists() { "uefi".into() } else { "bios".into() }
+    });
     if boot_mode != "uefi" && boot_mode != "bios" { eprintln!("--boot-mode must be uefi or bios"); return 2; }
     if !dry {
         let looks_ok = if payload_is_tar {
