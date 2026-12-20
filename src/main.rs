@@ -19,9 +19,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn run_argv0(prog: &str, argv0: &str, args: &[&str]) -> Result<(), String> {
-    // btrfs-progs dispatches mkfs.btrfs by exact argv0 match ("mkfs.btrfs");
-    // a full path argv0 falls back to the main btrfs parser and rejects -f.
-    // bash `exec -a` sets argv0 deterministically across spawn implementations.
+    // mkfs.btrfs must be the real mkfs binary (the multicall `btrfs` has no
+    // argv0 dispatch and rejects -f); callers prefer /usr/bin/mkfs.btrfs. The
+    // bash `exec -a` wrapper sets argv0 deterministically if a symlink to the
+    // real binary is ever used instead.
     eprintln!("+ {} {}", prog, args.join(" "));
     let mut cmd = Command::new("bash");
     cmd.arg("-c").arg(r#"exec -a "$0" "$@""#).arg(argv0).arg(prog);
@@ -191,7 +192,10 @@ fn install(args: &[String], image_mode: bool) -> i32 {
         let _ = Command::new("partprobe").arg(&dev).status();
         let _ = Command::new("udevadm").arg("settle").status();
         let step_rc = if refs[0] == "mkfs.btrfs" {
-            run_argv0("mkfs.btrfs", "mkfs.btrfs", &refs[1..])
+            // real mkfs.btrfs binary lives in /usr/bin; /usr/sbin/mkfs.btrfs may be
+            // a symlink to the multicall btrfs (no argv0 dispatch, rejects -f)
+            let prog = if Path::new("/usr/bin/mkfs.btrfs").exists() { "/usr/bin/mkfs.btrfs" } else { "mkfs.btrfs" };
+            run_argv0(prog, "mkfs.btrfs", &refs[1..])
         } else {
             run(refs[0], &refs[1..])
         };
